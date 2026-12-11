@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { captureRect, captureWindow, bgraToRgb, screenMetrics, foregroundWindow, handleFromNumber, rectOfWindow, listWindows, cursorPosition, processNameOfPid } from './win32.js'
 import { encodePng, downscale } from './png.js'
+import { maybeSweep } from './retention.js'
 
 let shotDirCache = null
 
@@ -23,6 +24,32 @@ export function shotDir(configured) {
   mkdirSync(dir, { recursive: true })
   shotDirCache = dir
   return dir
+}
+
+/** Black out a rectangle given in screen pixels, in the captured RGB buffer. */
+function paintBlack(rgb, width, height, rect, origin) {
+  const x0 = Math.max(0, Math.round(rect.x - origin.x))
+  const y0 = Math.max(0, Math.round(rect.y - origin.y))
+  const x1 = Math.min(width, Math.round(rect.x - origin.x + rect.width))
+  const y1 = Math.min(height, Math.round(rect.y - origin.y + rect.height))
+  if (x1 <= x0 || y1 <= y0) return
+  for (let y = y0; y < y1; y++) {
+    let index = (y * width + x0) * 3
+    for (let x = x0; x < x1; x++) { rgb[index++] = 0; rgb[index++] = 0; rgb[index++] = 0 }
+  }
+}
+
+/** Black out every visible window whose process is on the exclusion list. */
+function paintExcluded(rgb, width, height, origin, excluded) {
+  if (!excluded.size) return
+  let windows = []
+  try { windows = listWindows() } catch { return }
+  for (const window of windows) {
+    if (!window.rect) continue
+    // listWindows() carries the pid, not the process name — resolve it here.
+    if (!excluded.has(exeBaseName(window.pid).toLowerCase())) continue
+    paintBlack(rgb, width, height, window.rect, origin)
+  }
 }
 
 function stamp() {
@@ -44,12 +71,20 @@ function stamp() {
 export function grab(options = {}) {
   const { window: windowRef, region, maxWidth = 1600, maxHeight = 1200, name } = options
   const dedupe = options.dedupe !== false
+  const excluded = new Set((options.excludeProcesses ?? []).map(entry => String(entry).toLowerCase()))
   let source
   let origin
   let label
 
   if (windowRef !== undefined && windowRef !== null) {
     const hwnd = handleFromNumber(windowRef)
+    if (excluded.size) {
+      const found = listWindows().find(entry => entry.handle === hwnd)
+      const process = found ? exeBaseName(found.pid).toLowerCase() : ''
+      if (process && excluded.has(process)) {
+        throw new Error(`「${found.title || hwnd}」属于排除名单里的程序（${process}），不截它。`)
+      }
+    }
     const captured = captureWindow(hwnd)
     source = { width: captured.width, height: captured.height, bgra: captured.bgra }
     origin = { x: captured.rect.x, y: captured.rect.y }
@@ -72,6 +107,7 @@ export function grab(options = {}) {
   }
 
   const rgb = bgraToRgb(source)
+  paintExcluded(rgb, source.width, source.height, origin, excluded)
   const scaled = downscale(rgb, maxWidth, maxHeight)
   const scaleX = source.width / scaled.width
   const scaleY = source.height / scaled.height
@@ -99,6 +135,7 @@ export function grab(options = {}) {
 
   const png = encodePng(scaled)
   const dir = shotDir(options.dir)
+  maybeSweep(dir, options.sweep)
   const file = join(dir, `${name || 'screen'}-${stamp()}.png`)
   writeFileSync(file, png)
   const bytes = statSync(file).size

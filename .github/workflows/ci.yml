@@ -1,0 +1,28 @@
+name: ci
+
+on:
+  push:
+    branches: [main, dev]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      # Pure logic: no koffi, no desktop, no installed dependencies.
+      - name: unit
+        run: node test/unit.mjs
+
+      # The schema check builds the tool set, which loads koffi; skip its build script and
+      # rely on the published prebuilt binary.
+      - name: install
+        run: npm install --ignore-scripts --no-audit --no-fund
+
+      - name: preflight
+        run: node test/preflight.mjs

@@ -1,12 +1,16 @@
 {
   "name": "dsh-screen",
-  "version": "0.6.0",
+  "version": "0.7.0",
+  "private": true,
   "description": "Desktop eyes and hands for DeepSeek Harness: screenshot, window control, UI Automation tree and SendInput mouse/keyboard, all driven from inside DSH — no floating ball, no extra window",
   "type": "module",
   "main": "src/index.js",
   "exports": {
     ".": "./src/index.js",
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg",
+    "./client": "./src/client.js"
   },
   "files": [
     "src",
@@ -14,6 +18,10 @@
     "README.md",
     "NOTES.md",
     "CHANGELOG.md",
+    "locale/*.json",
+    "icon.svg",
+    "docs",
+    "!docs/*.mp4",
     "LICENSE"
   ],
   "keywords": [
@@ -27,11 +35,15 @@
     "screen"
   ],
   "engines": {
-    "node": ">=22.16.0"
+    "node": ">=22.16.0",
+    "dsh": ">=0.2.1-rc.2 <0.3.0"
   },
   "dsh": {
     "bundle": {
       "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web"
     }
   },
   "peerDependencies": {
@@ -47,16 +59,16 @@
     }
   },
   "dependencies": {
-    "koffi": "^3.3.4"
+    "koffi": "3.5.0"
   },
   "license": "MIT",
   "author": "ql0423",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/ql0423/dsh-screen.git"
+    "url": "git+https://github.com/EntpCoder/dsh-screen.git"
   },
-  "homepage": "https://github.com/ql0423/dsh-screen#readme",
+  "homepage": "https://github.com/EntpCoder/dsh-screen#readme",
   "bugs": {
-    "url": "https://github.com/ql0423/dsh-screen/issues"
+    "url": "https://github.com/EntpCoder/dsh-screen/issues"
   }
 }

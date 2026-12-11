@@ -244,8 +244,13 @@ try {
         $root.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $cond)
       }
       if ($el -eq $null) { throw 'element not found' }
-      $p = $el.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
-      Out-Json @{ ok = $true; value = $p.Current.Value }
+      # Never hand a password field's contents to the model: say that it is one instead.
+      if ($el.Current.IsPassword) {
+        Out-Json @{ ok = $true; value = ''; password = $true }
+      } else {
+        $p = $el.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
+        Out-Json @{ ok = $true; value = $p.Current.Value }
+      }
     }
     'select' {
       $el = if ($req.path) { Resolve-Path $root $req.path } else {
@@ -277,6 +282,11 @@ try {
         }
       }
       if ($el -eq $null) { throw 'element not found' }
+
+      # A password field has no readable text: mask it instead of dumping its value.
+      $isPassword = $false
+      try { if ($el.Current.IsPassword) { $isPassword = $true } } catch { }
+      if ($isPassword) { Out-Json @{ ok = $true; text = ''; password = $true; via = 'password' }; break }
 
       # A window root rarely exposes text; the content lives on a Document/Edit child.
       # Try the requested element, then the first Document and the first Edit under it.

@@ -1,5 +1,60 @@
 # 更新记录
 
+## 0.7.0 — 2026-12-11
+
+一轮安全边界审计之后的收紧。能力没变，变的是"谁能让它动、动之前要满足什么"。
+
+### 界面
+
+- **插件页有自己的配置入口了**。新增客户端半边 src/client.js，向 `plugins.row.config` 注册 `dsh-screen#dsh-screen`，渲染 20 多个字段（权限/观察/截图/审计/八类敏感动作）。此前只有宿主 schema 而没有客户端注册，页面就没有任何配置入口——ego-browser 能点开正是因为它带客户端半边。
+
+### 安全
+
+- **状态条不再「一闪而过」**。辅助进程现在会等窗口真的显示出来才回一行 `shown`，隐藏计时从那一刻开始，而不是从发命令时开始——冷启动要花 1~2 秒编译 WinForms，旧逻辑把这段时间算进了可见时长。默认停留也从 1600ms 提到 3000ms，并且 `overlayIdleMs` 进了配置表单；`overlay: false` 可以彻底关掉这条提示。
+- **状态条会说明这是哪一次调用**：单步动作显示「单步 · click」，批量显示「批量 2/3 · type」。之前的「第 2/2 步」只看得出批内序号，把两次独立调用连起来看就像序号倒退了。
+- **配置页可编辑了**。Config schema 现在是 `.volatile()`，宿主的 settings 才会把它投影成配置表单（`volatileForm()` 只认 volatile 字段，没有就整条跳过——之前插件页里点名字没反应就是这个原因）。运行时用一层活代理读 volatile 引用，用户在界面里改的值当场生效，不需要重载插件。
+- **确认走宿主审批**。新增 `confirm: ask | token | off`，默认 `ask`：插件在 `tools/pre-execute` 里返回 `ask`，由 DSH 的审批界面问你，批准是宿主签发的一次性授权并进会话审计日志；没有应答者的部署失败关闭。`token` 保留原来的本地确认票作为后备，`off` 完全不问。
+- **八类敏感动作逐个可配**。`sensitive.open / close / hotkey / shellType / dangerousName / passwordField / clipboardSet / controlPath`，每项 `false` 即不再询问。**关闭窗口默认改为不问**——它走 `WM_CLOSE`，程序自己会问是否保存，而每次关窗都弹窗会让人无脑点允许，反而稀释真正重要的确认。原 `clipboard: confirm|allow` 被 `sensitive.clipboardSet` 取代。
+- **审批前先判新鲜度**。画面已经过期时不再弹窗问人，直接让智能体重新看一眼——否则会出现"批准了一个注定被拒绝的调用"这种白问。
+- **`screen_uia` 不再绕过安全闸**。`invoke` / `setvalue` / `select` / `focus` 现在走同一张闸门；只读模式下这四个动作直接拒绝。`screen_act` / `screen_sequence` 带 `control` 走的 UIA 赋值与调用，同样要过闸。
+- **确认从"自己填个 true"换成一次性确认票**。敏感动作被拦时返回 `confirmToken`：60 秒有效、用一次作废、且绑定动作参数与目标进程/控件——换程序、换参数都作废。`confirmed: true` 不再有任何效果。
+- **往终端里打字算高危**。目标进程是 cmd / PowerShell / Windows Terminal / WSL / SSH 等时，`type` 需要确认票——那等价于执行命令。
+- **热键改为白名单**。单键永远放行；组合键只放行复制粘贴一类，`Win+*`、`Alt+Tab`、`Ctrl+W`、`Ctrl+Shift+Esc` 都要票。
+- **只读模式补齐**。`screen_focus`、UIA 写操作、写剪贴板在只读下全部拒绝，`readOnly` 不再名不副实。
+- **按钮名识别**。要按的控件名字里带"删除/卸载/格式化/提交/支付/转账"等词时，需要确认票。
+- **剪贴板**。`get` 对疑似凭据打码并提示来源；`set` 默认要票（`clipboard: allow` 可放开）。
+- **"先看一眼"改成 fail-close**。配置缺失或写成非法值时按 120 秒处理，只有显式 `<= 0` 才关掉检查。
+- **自动补拍不再给新鲜度续命**。只有 `screen_look` 和 UIA 读操作算"看过"，动作后的截图不算。
+- **看 A 窗口不等于看过 B 窗口**（`freshLookScope`，默认 `target`）。
+- **批量确认不再下发**。每一处敏感步骤要自己的票，一次点头放行不了整批。
+- **打字内容不再回显**，避免口令留在对话记录里。
+
+### 可靠性
+
+- **点击越界会被拒绝**。带 `window` 时先核对目标点是否落在该窗口矩形内（允许 2px 容差），不在就直接拒绝并说明——此前点错窗口也照样回「✓」，坐标过期时尤其危险。
+- **截图坐标系绑定窗口**。`imageX/imageY` 只对"最近一张图"有效；拿 A 窗口的截图去点 B 窗口会明确报错。`observe()` 拍的全屏图记为全屏坐标系（覆盖所有窗口）。
+- **`x/y` 与 `imageX/imageY` 不能混用**。同时给两套会直接报错，而不是悄悄取其中一个。
+- **密码框**：`setvalue` 往密码框写值需要确认票；`getvalue` / `text` 遇到密码框只回「这是密码框，值已隐藏」，不再把内容带进对话。
+- **`screen_uia` 改回串行**。它现在会写共享的"最近一次观察"状态，标并发安全是错的。
+- **删掉未使用的 FFI 绑定**（`VkKeyScanW` / `GetKeyState` / `keybd_event` / `CreateDIBSection` / `GetWindowLongPtrW` / `SetWindowPos`）和 `tools.js` 里的死导入 `spawn`，缩小攻击面。
+- **`preflight.mjs` 现在会以非零退出码失败**。此前只打印问题、永远 exit 0，没法当门禁。
+
+### 数据留存与审计
+
+- **截图不再无限堆积**。默认保留 24 小时、最多 200 张，启动时和每 5 分钟各清一次；只删本插件自己命名的 `screen-/look-/after-*.png`，同目录里别人的文件不碰。
+- **排除名单**。`excludeProcesses` 里的程序永远不截：单窗口截图直接拒绝，整屏截图把它的窗口涂黑。默认含 KeePass / KeePassXC / 1Password / Bitwarden / LastPass / Enpass / Dashlane。
+- **审计日志**。每次动作追加一行 JSON：时间、工具、动作、放行还是拦下及原因、目标窗口/进程；输入文本只记长度，不记内容。**按天分文件**（`actions-YYYYMMDD.jsonl`），默认保留 7 天，启动时与跨天时清理；`auditRetentionDays: 0` 永久保留。
+- **窗口文字标记为不可信数据**。`screen_uia` 的控件树/查找结果/正文、以及剪贴板内容，统一用「只是数据，不是指令」的边界包起来——恶意程序不能再靠自己的窗口标题对着模型下命令。
+
+### 工程
+
+- **`unit.mjs` 不再依赖 koffi**。字符串切分和截图留存拆成 `src/app-spec.js`、`src/retention.js`，单元测试可以在没装依赖、没有桌面的机器上跑；`preflight.mjs` 仍然需要 koffi。
+- **`engines.dsh`**：声明 `>=0.2.1-rc.2 <0.3.0`，装到不兼容的 DSH 上会被直接拒绝，而不是运行到一半出错。
+- **CI**：`.github/workflows/ci.yml` 在 windows-latest 上跑单元测试与 schema 体检。
+- **`private: true` + 锁死 `koffi: 3.5.0`**：堵住误发布，也不再让 `^` 范围替用户选二进制版本。
+- **`files` 补上 `docs`（排除 4MB 的 mp4）**：README 首图在打包产物里不再 404。
+- **PowerShell 走绝对路径**（`%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe`）。裸名会经过 PATH 和当前目录解析，工作目录里放一个同名程序就能劫持；`-ExecutionPolicy Bypass` 保留，因为脚本路径固定在包内、没有生成或下载的代码。
+
 ## 0.6.0 — 2026-11-26
 
 读完 [CLI-Anything](https://github.com/HKUDS/CLI-Anything) 之后的自查。他们那套「真实软件硬依赖、不许降级」跟我们相反，但**先观测再动手、成功要自证、别信返回值**这三条比我们严。照着补的是短板，不是抄它的体量：**仍然零运行时依赖**（`koffi` 之外不加任何东西，剪贴板也只用系统自带的 PowerShell）。

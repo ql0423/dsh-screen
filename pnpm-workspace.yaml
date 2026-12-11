@@ -1,0 +1,5 @@
+﻿packages:
+  - .
+
+allowBuilds:
+  koffi@3.5.0: false

@@ -132,6 +132,10 @@ $timer.Add_Tick({
       try {
         $text = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($line.Substring(5)))
         & $script:ShowBanner $text
+        # Acknowledge only once the window is on screen: the first show waits for WinForms
+        # to compile, and the caller must not start its hide timer before that happens.
+        [Console]::Out.WriteLine('shown')
+        [Console]::Out.Flush()
       } catch { }
     }
   }

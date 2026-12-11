@@ -39,3 +39,5 @@ for (const tool of tools) {
 
 console.log('\n=== problems ===')
 console.log(problems.length ? problems.join('\n') : 'none ✅')
+// A check that always exits 0 cannot gate anything: make CI and pre-commit honest.
+process.exit(problems.length ? 1 : 0)

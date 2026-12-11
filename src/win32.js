@@ -1,8 +1,8 @@
 // Win32 bindings through koffi: screen capture, window enumeration, SendInput.
 // Everything is in PHYSICAL pixels; the host process sets no DPI virtualization for us.
 import koffi from 'koffi'
-import { existsSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
+import { powershellPath } from './pwsh.js'
 
 const user32 = koffi.load('user32.dll')
 const gdi32 = koffi.load('gdi32.dll')
@@ -35,25 +35,19 @@ const GetCurrentThreadId = f(kernel32, 'uint32 __stdcall GetCurrentThreadId()')
 const SetProcessDpiAwarenessContext = f(user32, 'int __stdcall SetProcessDpiAwarenessContext(intptr value)')
 const SendInput = f(user32, 'uint32 __stdcall SendInput(uint32 cInputs, void *pInputs, int cbSize)')
 const MapVirtualKeyW = f(user32, 'uint32 __stdcall MapVirtualKeyW(uint32 uCode, uint32 uMapType)')
-const VkKeyScanW = f(user32, 'int16 __stdcall VkKeyScanW(uint16 ch)')
-const GetKeyState = f(user32, 'int16 __stdcall GetKeyState(int nVirtKey)')
 const GetAsyncKeyState = f(user32, 'int16 __stdcall GetAsyncKeyState(int vKey)')
-const keybd_event = f(user32, 'void __stdcall keybd_event(uint8 bVk, uint8 bScan, uint32 dwFlags, uint64 dwExtraInfo)')
 
 const CreateCompatibleDC = f(gdi32, 'void * __stdcall CreateCompatibleDC(void *hdc)')
 const CreateCompatibleBitmap = f(gdi32, 'void * __stdcall CreateCompatibleBitmap(void *hdc, int cx, int cy)')
 const SelectObject = f(gdi32, 'void * __stdcall SelectObject(void *hdc, void *h)')
 const BitBlt = f(gdi32, 'int __stdcall BitBlt(void *hdcDest, int x, int y, int cx, int cy, void *hdcSrc, int x1, int y1, uint32 rop)')
 const GetDIBits = f(gdi32, 'int __stdcall GetDIBits(void *hdc, void *hbm, uint32 start, uint32 cLines, void *lpvBits, void *lpbmi, uint32 usage)')
-const CreateDIBSection = f(gdi32, 'void * __stdcall CreateDIBSection(void *hdc, void *pbmi, uint32 usage, void *ppvBits, void *hSection, uint32 offset)')
 const DeleteObject = f(gdi32, 'int __stdcall DeleteObject(void *ho)')
 const DeleteDC = f(gdi32, 'int __stdcall DeleteDC(void *hdc)')
 
 const EnumWindows = f(user32, 'int __stdcall EnumWindows(void *lpEnumFunc, intptr lParam)')
 const PrintWindow = f(user32, 'int __stdcall PrintWindow(void *hWnd, void *hdcBlt, uint32 nFlags)')
 const PostMessageW = f(user32, 'int __stdcall PostMessageW(void *hWnd, uint32 Msg, uint64 wParam, int64 lParam)')
-const GetWindowLongPtrW = f(user32, 'void * __stdcall GetWindowLongPtrW(void *hWnd, int nIndex)')
-const SetWindowPos = f(user32, 'int __stdcall SetWindowPos(void *hWnd, void *hWndInsertAfter, int X, int Y, int cx, int cy, uint32 uFlags)')
 const OpenProcess = f(kernel32, 'void * __stdcall OpenProcess(uint32 dwDesiredAccess, int bInheritHandle, uint32 dwProcessId)')
 const QueryFullProcessImageNameW = f(kernel32, 'int __stdcall QueryFullProcessImageNameW(void *hProcess, uint32 dwFlags, void *lpExeName, void *lpdwSize)')
 const CloseHandle = f(kernel32, 'int __stdcall CloseHandle(void *hObject)')
@@ -664,27 +658,11 @@ export function shellOpen(file, params = null) {
 }
 
 /**
- * Split an app spec into (file, parameters): "notepad.exe" → itself, "msedge.exe https://x"
- * → the exe plus its argument, and a quoted or existing path with spaces stays one file.
+ * Split an app spec into (file, parameters). The implementation lives in ./app-spec.js so
+ * it can be tested without loading this module's FFI bindings; re-exported here because
+ * callers have always imported it from win32.
  */
-export function splitAppSpec(spec) {
-  const raw = String(spec ?? '').trim()
-  if (!raw) return null
-  const quoted = raw.match(/^"(.+?)"\s*(.*)$/)
-  if (quoted) return { file: quoted[1], params: quoted[2] || null }
-  if (/^[a-z]+:\/\//i.test(raw)) return { file: raw, params: null }
-  const space = raw.indexOf(' ')
-  if (space > 0) {
-    const head = raw.slice(0, space)
-    const rest = raw.slice(space + 1).trim()
-    // "C:\Program Files\App\app.exe" — a real path with a space must not be split.
-    try {
-      if (!existsSync(head) && existsSync(raw)) return { file: raw, params: null }
-    } catch { /* a URL-ish or odd string: split it */ }
-    return { file: head, params: rest || null }
-  }
-  return { file: raw, params: null }
-}
+export { splitAppSpec } from './app-spec.js'
 
 /**
  * Clipboard change counter. A copy is not instant: the owning app renders the data on
@@ -718,7 +696,7 @@ export function isWindowAlive(hwndRaw) {
  * string splitting in between.
  */
 function runPowerShell(command, timeoutMs = 8000) {
-  const result = spawnSync('powershell.exe', [
+  const result = spawnSync(powershellPath(), [
     '-NoProfile', '-NonInteractive', '-Command', command,
   ], { encoding: 'utf8', timeout: timeoutMs, windowsHide: true, maxBuffer: 64 * 1024 * 1024 })
   if (result.error) throw new Error(`剪贴板操作失败：${result.error.message}`)

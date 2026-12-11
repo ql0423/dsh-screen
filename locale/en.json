@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Desktop control",
+    "description": "Lets the agent see the screen, drive the mouse and keyboard, and operate UI Automation controls — with a host approval prompt before sensitive actions and a local audit log."
+  }
+}
