@@ -1,5 +1,13 @@
 # 更新记录
 
+## 0.6.1 — 2026-12-19
+
+适配 Harness 0.3（DSH Desktop 0.16.0 带的 `0.3.0-rc.2`）。没有新工具，行为照旧，改的是「认不认这个版本」：
+
+- **声明支持范围**：`engines.dsh` 写 `>=0.2.1-rc.2 <0.4.0-0`（0.2.x / 0.3.x 都在内）；`@deepseek-ai/schemastery` 的 peer 从 `~3.18.5` 放宽到 `~3.18.5 || ~3.19.0 || ~3.20.0`（0.3 带的是 3.20）。
+- **0.3.0-rc.2 上实测**：`screen_status` / `screen_look` / `screen_act` / `screen_uia` / `screen_clipboard` / `screen_windows` 照旧工作；工具定义不用改——0.3 的 `defineTool` 要求带 `output`，0.6.0 起每个工具都已经带了。
+- **没动的**：依赖仍然只有 `koffi`；`cordis.patch.yml` 仍是发布形态（包名）。
+
 ## 0.6.0 — 2026-11-26
 
 读完 [CLI-Anything](https://github.com/HKUDS/CLI-Anything) 之后的自查。他们那套「真实软件硬依赖、不许降级」跟我们相反，但**先观测再动手、成功要自证、别信返回值**这三条比我们严。照着补的是短板，不是抄它的体量：**仍然零运行时依赖**（`koffi` 之外不加任何东西，剪贴板也只用系统自带的 PowerShell）。
